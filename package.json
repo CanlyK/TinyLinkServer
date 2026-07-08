@@ -1,0 +1,19 @@
+{
+  "name": "tinylinkserver",
+  "version": "1.0.0",
+  "description": "socket.io pairing relay for TinyLink — forwards abstract input signals between paired instances (never raw keys/coordinates).",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "socket.io": "^4.8.1"
+  }
+}

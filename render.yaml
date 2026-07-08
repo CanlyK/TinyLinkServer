@@ -1,0 +1,16 @@
+# Render Blueprint for TinyLinkServer.
+# Deploy: push this repo to GitHub, then in the Render dashboard choose
+# "New +" -> "Blueprint" and point it at the repo. Render reads this file.
+#
+# Render injects PORT into the environment; server.js already honours it.
+# On the free plan the instance spins down after ~15 min idle and cold-starts
+# on the next connection (~30s). socket.io-client on the TinyLink side
+# auto-reconnects, so a cold start just shows a brief "offline" blip.
+services:
+  - type: web
+    name: tinylinkserver
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
