@@ -22,10 +22,17 @@ pair so each person's floating character reacts to their friend's activity.
 Single-process, in-memory, CommonJS:
 
 - **`server.js`** — creates a bare Node `http` server (health check on `/`) and
-  attaches a socket.io `Server`. State is two in-memory maps' worth of info:
-  `codeToSocket` (code → socket id) and, per socket, `socket.data.code` /
-  `socket.data.peerId`. Handlers:
-  - **connection** → generate a unique code, store it, emit `registered { code }`.
+  attaches a socket.io `Server`. State is `codeToSocket` (code → socket id) and,
+  per socket, `socket.data.code` / `socket.data.clientId` / `socket.data.peerId`.
+  Handlers:
+  - **`register` `{ clientId, code }`** → the client asks to (re)use its
+    **persisted** code so codes are stable across restarts. If the requested code
+    is free (and matches the code shape) it's honored verbatim; if it's held by a
+    socket with the *same* `clientId` (the same install reconnecting before its
+    old socket timed out) the stale socket is evicted and the code reclaimed; if
+    it's held by a *different* client it's a genuine collision and a fresh code is
+    minted. Emits `registered { code }` — the confirmed code, which the client
+    persists. Bad/empty input → fresh code.
   - **`pair` `{ code }`** → look up the target code, validate, cross-link
     `peerId` on both sockets, emit `paired { peerCode }` to each. Errors emit
     `pair-error { reason }` (`invalid-code` / `self-pair` / `peer-busy`).
@@ -34,10 +41,12 @@ Single-process, in-memory, CommonJS:
   - **disconnect** → free the code, notify the peer with `peer-disconnected`.
 - **`codes.js`** — `generateUniqueCode(isTaken)` produces a 6-char code from an
   unambiguous alphabet (no `0/O`, `1/I/L`) via `crypto.randomInt`, retrying on
-  collision.
+  collision. `CODE_RE` in `server.js` validates client-supplied codes against the
+  same alphabet.
 
-Codes are session-scoped (assigned on connect, freed on disconnect). A pairing
-lasts until either peer disconnects. Reconnect ⇒ new code ⇒ re-pair.
+Codes are **owned by the client** and persisted there; the server just tracks the
+live code→socket mapping (freed on disconnect) and honors/reclaims the client's
+requested code on `register`. A pairing lasts until either peer disconnects.
 
 ## Privacy constraint (do not weaken)
 

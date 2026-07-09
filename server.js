@@ -18,6 +18,9 @@ const PORT = process.env.PORT || 8080;
 // The only input signals allowed on the wire. Anything else is dropped.
 const ALLOWED_EVENTS = new Set(['key-down', 'key-up', 'mouse-down', 'mouse-up']);
 
+// Valid pairing code shape (matches the client's unambiguous alphabet).
+const CODE_RE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/;
+
 // code (string) -> socket.id. A code lives only for the lifetime of its socket.
 const codeToSocket = new Map();
 
@@ -35,14 +38,52 @@ const io = new Server(httpServer, {
 });
 
 io.on('connection', (socket) => {
-  // Every connection is immediately registered with a fresh unique code.
-  const code = generateUniqueCode((c) => codeToSocket.has(c));
-  socket.data.code = code;
+  socket.data.code = null;
+  socket.data.clientId = null;
   socket.data.peerId = null;
-  codeToSocket.set(code, socket.id);
 
-  socket.emit('registered', { code });
-  console.log(`[+] ${socket.id} registered as ${code} (live: ${codeToSocket.size})`);
+  // The client asks to register with its persisted code (so codes are stable
+  // across restarts). Payload: { clientId, code }.
+  //   - If the requested code is free (or valid and unused), we honour it.
+  //   - If it's held by a socket with the SAME clientId, that's this client
+  //     reconnecting before its old socket timed out: we reclaim the code.
+  //   - If it's held by a DIFFERENT client, that's a genuine collision: we mint
+  //     a fresh code. The client persists whatever code we confirm below.
+  socket.on('register', (payload) => {
+    if (socket.data.code) return; // already registered on this socket
+
+    const clientId = payload && typeof payload.clientId === 'string' ? payload.clientId : null;
+    const requested = payload && typeof payload.code === 'string'
+      ? payload.code.trim().toUpperCase() : '';
+
+    let code;
+    if (CODE_RE.test(requested)) {
+      const holderId = codeToSocket.get(requested);
+      const holder = holderId ? io.sockets.sockets.get(holderId) : null;
+      if (!holder || holderId === socket.id) {
+        code = requested; // free (or already ours)
+      } else if (clientId && holder.data.clientId === clientId) {
+        // Same client reconnecting — evict the stale socket and reclaim the code.
+        // Null its code first so its 'disconnect' cleanup won't delete our new mapping.
+        holder.data.code = null;
+        codeToSocket.delete(requested);
+        try { holder.disconnect(true); } catch (_e) { /* ignore */ }
+        code = requested;
+      } else {
+        code = generateUniqueCode((c) => codeToSocket.has(c)); // collision
+      }
+    } else {
+      code = generateUniqueCode((c) => codeToSocket.has(c)); // first run / bad input
+    }
+
+    socket.data.code = code;
+    socket.data.clientId = clientId;
+    codeToSocket.set(code, socket.id);
+
+    socket.emit('registered', { code });
+    const note = code === requested ? '' : ' (reassigned)';
+    console.log(`[+] ${socket.id} registered as ${code}${note} (live: ${codeToSocket.size})`);
+  });
 
   // Pair with a friend's code. (Named "pair", not "connect": socket.io reserves
   // the "connect"/"disconnect" event names for its own lifecycle.)

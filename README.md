@@ -46,7 +46,8 @@ brief "offline" blip in the app, not a hard failure.
 
 | Direction        | Event              | Payload                          |
 |------------------|--------------------|----------------------------------|
-| server → client  | `registered`       | `{ code }`                       |
+| client → server  | `register`         | `{ clientId, code }` (persisted) |
+| server → client  | `registered`       | `{ code }` (confirmed code)      |
 | client → server  | `pair`             | `{ code }`  (friend's code)      |
 | server → client  | `paired`           | `{ peerCode }`                   |
 | server → client  | `pair-error`       | `{ reason }` (see below)         |
@@ -56,6 +57,10 @@ brief "offline" blip in the app, not a hard failure.
 
 `pair-error` reasons: `invalid-code`, `self-pair`, `peer-busy`.
 
-A code is assigned per connection and freed on disconnect; a pairing lasts until
-either peer disconnects. Reconnecting yields a **new** code (pairing must be
-re-established).
+**Persistent codes.** The client owns its code and persists it locally, sending
+it on `register` every (re)connect. The server honors the requested code, using
+`clientId` to let the same install reclaim its code after a restart/reconnect
+(evicting a stale socket) and minting a fresh code only on a genuine cross-machine
+collision. The client persists whatever code `registered` confirms. The live
+code→socket mapping is freed on disconnect; a pairing lasts until either peer
+disconnects.
